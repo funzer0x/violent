@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "violet",
+  "version": "1.0.0",
+  "name": "Violet Client",
+  "description": "Фиолетовый HUD и меню без читов",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.violet.VioletClient"] },
+  "mixins": ["violet.mixins.json"],
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "java": ">=21", "fabric-api": "*" }
+}
