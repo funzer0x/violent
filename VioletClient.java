@@ -50,7 +50,11 @@ public class VioletClient implements ClientModInitializer {
     private static final HudEditor editor = new HudEditor();
 
     static void drawHud(GuiGraphics g) {
-        for (Module m : Modules.ALL) if (m.hud != null && m.enabled) m.hud.draw(g, m);
+        for (Module m : Modules.ALL) {
+            if (m.hud == null || !m.enabled) continue;
+            if (m.x < 0) Modules.place(m, g.guiWidth(), g.guiHeight());
+            m.hud.draw(g, m);
+        }
     }
 
     private static void crosshair(GuiGraphics g) {

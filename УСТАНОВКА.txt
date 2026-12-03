@@ -2,6 +2,6 @@ Violet Client: установка (Minecraft 1.21.11)
 
 1. Установи Fabric для 1.21.11: https://fabricmc.net/use/installer/
 2. Нажми Win+R, введи %appdata%\.minecraft и открой папку mods (если её нет, создай).
-3. Положи туда violet-client-1.2.0.jar и Fabric API для 1.21.11
+3. Положи туда violet-client-1.3.0.jar и Fabric API для 1.21.11
    (https://modrinth.com/mod/fabric-api).
 4. Запусти в лаунчере профиль Fabric. Меню открывается правым Shift.
