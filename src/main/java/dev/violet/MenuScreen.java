@@ -9,7 +9,7 @@ import net.minecraft.network.chat.Component;
 public class MenuScreen extends Screen {
     private static final int SIDE = 104, ROW = 24, SUB = 20;
     private static Module.Category selected = Module.Category.COMBAT;
-    private float open, scroll, marker = -1;
+    private float open, scroll, shownScroll, marker = -1, glowX = -1, glowY;
     private long last = System.nanoTime();
     private Module.Setting sliding;
     private Module dragging;
@@ -28,9 +28,11 @@ public class MenuScreen extends Screen {
 
     private int contentHeight() {
         int h = 0;
-        for (Module m : Modules.ALL) if (m.category == selected) h += ROW + 4 + (m.expanded ? m.settings.size() * SUB : 0);
+        for (Module m : Modules.ALL) if (m.category == selected) h += ROW + 4 + extra(m);
         return h;
     }
+
+    private static int extra(Module m) { return Math.round(m.open * m.settings.size() * SUB); }
 
     @Override public boolean isPauseScreen() { return false; }
     @Override public void renderBackground(GuiGraphics g, int mx, int my, float delta) { }
@@ -43,16 +45,20 @@ public class MenuScreen extends Screen {
         open = Math.min(1f, open + dt * 4f);
         float k = Math.min(1f, dt * 14f);
 
-        g.fill(0, 0, width, height, Theme.color(0.8f, 0.08f, 0.55f * open));
+        g.fill(0, 0, width, height, Theme.color(0.8f, 0.08f, 0.35f * open));
         if (minecraft.player != null) VioletClient.drawHud(g);
+        glowX = glowX < 0 ? mx : glowX + (mx - glowX) * k;
+        glowY = glowY == 0 ? my : glowY + (my - glowY) * k;
+        Theme.glow(g, (int) glowX, (int) glowY, 220, 0.22f * open);
 
         int x = px(), y = py(), w = pw(), h = ph();
-        Theme.round(g, x - 1, y - 1, w + 2, h + 2, 9, Theme.accent(0.45f * open));
-        Theme.round(g, x, y, w, h, 8, Theme.panel(open));
-        Theme.pattern(g, x, y, w, h, open);
-        g.fill(x + SIDE, y + 8, x + SIDE + 1, y + h - 8, Theme.accent(0.3f * open));
-        g.drawString(font, "✦ VIOLET", x + 14, y + 12, Theme.accent(Math.max(open, 0.02f)), true);
-        Theme.line(g, x + 12, y + 25, SIDE - 24, open);
+        Theme.glass(g, x, y, w, h, 12, open);
+        Theme.pattern(g, x + 6, y + 6, w - 12, h - 12, open);
+        g.enableScissor(x + 3, y + 3, x + w - 3, y + h - 3);
+        Theme.glow(g, (int) glowX, (int) glowY, 130, 0.34f * open);
+        g.disableScissor();
+        g.fill(x + SIDE, y + 10, x + SIDE + 1, y + h - 10, Theme.accent(0.3f * open));
+        g.drawString(font, "✦ VIOLET", x + 14, y + 13, Theme.accent(Math.max(open, 0.03f)), true);
 
         int i = 0;
         float target = selected.ordinal() * 24;
@@ -64,37 +70,47 @@ public class MenuScreen extends Screen {
 
         g.drawString(font, selected.title, listX() + 4, y + 12, Theme.text(open), true);
         scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight() - listH())));
+        shownScroll += (scroll - shownScroll) * k;
         g.enableScissor(listX(), listY(), listX() + listW(), listY() + listH());
-        int ry = listY() - (int) scroll;
+        int ry = listY() - Math.round(shownScroll);
         for (Module m : Modules.ALL) {
             if (m.category != selected) continue;
             m.anim += ((m.enabled ? 1 : 0) - m.anim) * k;
-            boolean hover = inside(mx, my, listX(), ry, listW(), ROW);
-            int full = ROW + (m.expanded ? m.settings.size() * SUB : 0);
-            Theme.round(g, listX(), ry, listW(), full, 6, Theme.color(0.5f, hover ? 0.28f : 0.2f, 0.9f * open));
-            g.drawString(font, m.name, listX() + 9, ry + 8, Theme.text(open), false);
-            if (!m.settings.isEmpty()) g.drawString(font, m.expanded ? "▲" : "▼", listX() + listW() - 46, ry + 8, Theme.text(0.5f * open), false);
-            if (m != Modules.THEME) pill(g, listX() + listW() - 30, ry + 6, m.anim);
-            int sy = ry + ROW;
-            if (m.expanded) for (Module.Setting s : m.settings) {
-                g.drawString(font, s.name, listX() + 16, sy + 5, Theme.text(0.75f * open), false);
-                if (s.toggle) {
-                    pill(g, listX() + listW() - 30, sy + 3, s.value);
-                } else {
-                    int sx = sliderX(), sw = sliderW();
-                    float f = (s.value - s.min) / (s.max - s.min);
-                    Theme.round(g, sx, sy + 8, sw, 4, 2, 0x55FFFFFF);
-                    Theme.round(g, sx, sy + 8, Math.max(4, (int) (sw * f)), 4, 2, Theme.accent(open));
-                    Theme.round(g, sx + (int) (sw * f) - 3, sy + 6, 7, 8, 3, Theme.text(open));
-                    String v = s.max <= 3 ? String.format("%.2f", s.value) : String.valueOf(Math.round(s.value));
-                    g.drawString(font, v, sx + sw + 8, sy + 6, Theme.text(open), false);
+            m.open += ((m.expanded ? 1 : 0) - m.open) * k;
+            if (Math.abs(m.open - (m.expanded ? 1 : 0)) < 0.02f) m.open = m.expanded ? 1 : 0;
+            m.hover += ((inside(mx, my, listX(), ry, listW(), ROW) ? 1 : 0) - m.hover) * k;
+            int full = ROW + extra(m);
+            if (ry + full >= listY() && ry <= listY() + listH()) {
+                Theme.round(g, listX(), ry, listW(), full, 8, ((int) ((0.07f + 0.08f * m.hover) * open * 255) << 24) | 0xFFFFFF);
+                if (m.anim > 0.03f) Theme.round(g, listX() + 3, ry + 6, 2, ROW - 12, 1, Theme.accent(m.anim * open));
+                g.drawString(font, m.name, listX() + 11, ry + 8, Theme.text(open), false);
+                if (!m.settings.isEmpty()) g.drawString(font, m.expanded ? "▲" : "▼", listX() + listW() - 46, ry + 8, Theme.text(0.5f * open), false);
+                if (m != Modules.THEME) pill(g, listX() + listW() - 30, ry + 6, m.anim);
+                if (m.open > 0) {
+                    g.enableScissor(listX(), ry + ROW, listX() + listW(), ry + full);
+                    int sy = ry + ROW;
+                    for (Module.Setting s : m.settings) {
+                        g.drawString(font, s.name, listX() + 16, sy + 6, Theme.text(0.8f * open), false);
+                        if (s.toggle) {
+                            pill(g, listX() + listW() - 30, sy + 3, s.value);
+                        } else {
+                            int sx = sliderX(), sw = sliderW();
+                            float f = (s.value - s.min) / (s.max - s.min);
+                            Theme.round(g, sx, sy + 8, sw, 4, 2, 0x44FFFFFF);
+                            Theme.round(g, sx, sy + 8, Math.max(4, (int) (sw * f)), 4, 2, Theme.accent(open));
+                            Theme.round(g, sx + (int) (sw * f) - 4, sy + 6, 8, 8, 4, Theme.text(open));
+                            String v = s.max <= 3 ? String.format("%.2f", s.value) : String.valueOf(Math.round(s.value));
+                            g.drawString(font, v, sx + sw + 8, sy + 6, Theme.text(open), false);
+                        }
+                        sy += SUB;
+                    }
+                    g.disableScissor();
                 }
-                sy += SUB;
             }
             ry += full + 4;
         }
         g.disableScissor();
-        g.drawCenteredString(font, "ЛКМ — вкл/выкл · ПКМ — настройки · элементы HUD можно перетаскивать", width / 2, height - 10, Theme.text(0.55f * open));
+        g.drawCenteredString(font, "ЛКМ — вкл · ПКМ — настройки · HUD двигается в чате (T)", width / 2, height - 10, Theme.text(0.6f * open));
     }
 
     private int sliderW() { return Math.max(40, listW() / 3); }
@@ -121,10 +137,10 @@ public class MenuScreen extends Screen {
         int x = px(), y = py();
         int i = 0;
         for (Module.Category c : Module.Category.values()) {
-            if (inside(mx, my, x + 8, y + 34 + i++ * 24, SIDE - 16, 20)) { selected = c; scroll = 0; return true; }
+            if (inside(mx, my, x + 8, y + 34 + i++ * 24, SIDE - 16, 20)) { selected = c; scroll = shownScroll = 0; return true; }
         }
         if (inside(mx, my, listX(), listY(), listW(), listH())) {
-            int ry = listY() - (int) scroll;
+            int ry = listY() - Math.round(shownScroll);
             for (Module m : Modules.ALL) {
                 if (m.category != selected) continue;
                 if (inside(mx, my, listX(), ry, listW(), ROW)) {
@@ -142,7 +158,7 @@ public class MenuScreen extends Screen {
                     }
                     sy += SUB;
                 }
-                ry = sy + 4;
+                ry += ROW + extra(m) + 4;
             }
             return true;
         }

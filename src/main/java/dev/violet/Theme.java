@@ -1,56 +1,100 @@
 package dev.violet;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
 
+/** Вся сложная графика один раз рисуется в текстуры, а в кадре это несколько быстрых вызовов. */
 public final class Theme {
-    public static float hue() { return Modules.THEME.get(0) / 360f; }
-    public static float speed() { return Modules.THEME.get(2); }
+    private static final Identifier CIRCLE = Identifier.fromNamespaceAndPath("violet", "circle");
+    private static final Identifier GLOW = Identifier.fromNamespaceAndPath("violet", "glow");
+    private static final Identifier PATTERN = Identifier.fromNamespaceAndPath("violet", "pattern");
+    private static final int CS = 48, GS = 128, PW = 440, PH = 280;
+    private static boolean ready;
+    private static float cachedHue = -1;
+    private static int cachedRgb;
+
+    private interface Pixel { float alpha(int x, int y); }
+
+    private static void texture(Identifier id, int w, int h, Pixel p) {
+        NativeImage img = new NativeImage(w, h, true);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                img.setPixel(x, y, (int) (Math.max(0, Math.min(1, p.alpha(x, y))) * 255) << 24 | 0xFFFFFF);
+        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, img));
+    }
+
+    private static void init() {
+        if (ready) return;
+        ready = true;
+        texture(CIRCLE, CS, CS, (x, y) -> (float) (CS / 2.0 - Math.hypot(x + 0.5 - CS / 2.0, y + 0.5 - CS / 2.0)));
+        texture(GLOW, GS, GS, (x, y) -> {
+            float d = (float) Math.hypot(x - GS / 2.0, y - GS / 2.0) / (GS / 2f);
+            float f = Math.max(0, 1 - d);
+            return f * f;
+        });
+        // Узор: переплетённые круги
+        texture(PATTERN, PW, PH, (x, y) -> {
+            float a = 0;
+            for (int ox = 0; ox <= 28; ox += 28)
+                for (int oy = 0; oy <= 28; oy += 28) {
+                    double d = Math.hypot(x % 28 - ox, y % 28 - oy);
+                    a = Math.max(a, (float) (1 - Math.abs(d - 19) / 0.9));
+                }
+            return a;
+        });
+    }
 
     public static int color(float sat, float bri, float alpha) {
-        int rgb = java.awt.Color.HSBtoRGB(hue(), sat, bri) & 0xFFFFFF;
-        int a = Math.max(0, Math.min(255, (int) (alpha * 255)));
-        return a << 24 | rgb;
+        int rgb = java.awt.Color.HSBtoRGB(Modules.THEME.get(0) / 360f, sat, bri) & 0xFFFFFF;
+        return argb(rgb, alpha);
     }
-    public static int accent(float alpha) { return color(0.62f, 1f, alpha); }
-    public static int panel(float alpha) { return color(0.55f, 0.11f, alpha * Modules.THEME.get(1)); }
-    public static int text(float alpha) { return color(0.06f, 1f, Math.max(alpha, 0.02f)); }
+    private static int argb(int rgb, float alpha) { return Math.max(0, Math.min(255, (int) (alpha * 255))) << 24 | rgb; }
+    public static int accent(float alpha) {
+        float hue = Modules.THEME.get(0);
+        if (hue != cachedHue) { cachedHue = hue; cachedRgb = java.awt.Color.HSBtoRGB(hue / 360f, 0.58f, 1f) & 0xFFFFFF; }
+        return argb(cachedRgb, alpha);
+    }
+    public static int text(float alpha) { return argb(0xF6F1FF, Math.max(alpha, 0.03f)); }
+    public static float speed() { return Modules.THEME.get(2); }
 
-    /** Прямоугольник со скруглёнными углами. */
+    private static void corner(GuiGraphics g, int x, int y, int r, int u, int v, int color) {
+        g.blit(RenderPipelines.GUI_TEXTURED, CIRCLE, x, y, u, v, r, r, CS / 2, CS / 2, CS, CS, color);
+    }
+
     public static void round(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
-        r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+        init();
+        r = Math.min(r, Math.min(w, h) / 2);
+        if (r <= 0) { g.fill(x, y, x + w, y + h, color); return; }
+        corner(g, x, y, r, 0, 0, color);
+        corner(g, x + w - r, y, r, CS / 2, 0, color);
+        corner(g, x, y + h - r, r, 0, CS / 2, color);
+        corner(g, x + w - r, y + h - r, r, CS / 2, CS / 2, color);
+        g.fill(x + r, y, x + w - r, y + r, color);
         g.fill(x, y + r, x + w, y + h - r, color);
-        for (int i = 0; i < r; i++) {
-            double d = r - i - 0.5;
-            int cut = (int) Math.round(r - Math.sqrt(r * r - d * d));
-            g.fill(x + cut, y + i, x + w - cut, y + i + 1, color);
-            g.fill(x + cut, y + h - i - 1, x + w - cut, y + h - i, color);
-        }
+        g.fill(x + r, y + h - r, x + w - r, y + h, color);
     }
 
-    /** Плывущий узор из ромбов. */
-    public static void pattern(GuiGraphics g, int x, int y, int w, int h, float alpha) {
-        if (!Modules.THEME.is(3)) return;
-        double t = System.currentTimeMillis() / 1000.0 * speed();
-        for (int py = 10, row = 0; py < h - 6; py += 18, row++) {
-            for (int px = 10 + (row % 2) * 9; px < w - 6; px += 18) {
-                float wave = (float) (0.5 + 0.5 * Math.sin(t * 1.6 + (px + py) * 0.035));
-                int c = accent(alpha * (0.04f + 0.13f * wave));
-                int cx = x + px, cy = y + py;
-                for (int i = -3; i <= 3; i++) {
-                    int half = 3 - Math.abs(i);
-                    g.fill(cx - half, cy + i, cx - half + 1, cy + i + 1, c);
-                    if (half > 0) g.fill(cx + half, cy + i, cx + half + 1, cy + i + 1, c);
-                }
-            }
-        }
+    /** «Жидкое стекло»: полупрозрачная заливка, блик сверху и тонкая светлая кромка. */
+    public static void glass(GuiGraphics g, int x, int y, int w, int h, int r, float a) {
+        round(g, x, y, w, h, r, color(0.6f, 0.13f, a * Modules.THEME.get(1)));
+        g.fillGradient(x + 3, y + 1, x + w - 3, y + Math.min(h / 2, 40), argb(0xFFFFFF, 0.11f * a), argb(0xFFFFFF, 0));
+        g.fill(x + r, y, x + w - r, y + 1, argb(0xFFFFFF, 0.38f * a));
+        g.fill(x + r, y + h - 1, x + w - r, y + h, accent(0.45f * a));
     }
 
-    /** Переливающаяся полоска акцента. */
-    public static void line(GuiGraphics g, int x, int y, int w, float alpha) {
-        double t = System.currentTimeMillis() / 600.0 * speed();
-        for (int i = 0; i < w; i += 2) {
-            float b = (float) (0.75 + 0.25 * Math.sin(t - i * 0.06));
-            g.fill(x + i, y, x + Math.min(i + 2, w), y + 1, color(0.65f, b, alpha));
-        }
+    public static void pattern(GuiGraphics g, int x, int y, int w, int h, float a) {
+        init();
+        if (Modules.THEME.is(3))
+            g.blit(RenderPipelines.GUI_TEXTURED, PATTERN, x, y, 0, 0, Math.min(w, PW), Math.min(h, PH), PW, PH, accent(0.09f * a));
+    }
+
+    public static void glow(GuiGraphics g, int cx, int cy, int size, float a) {
+        init();
+        if (Modules.THEME.is(4))
+            g.blit(RenderPipelines.GUI_TEXTURED, GLOW, cx - size / 2, cy - size / 2, 0, 0, size, size, GS, GS, GS, GS, accent(a));
     }
 }
