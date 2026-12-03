@@ -1,0 +1,7 @@
+{
+  "required": false,
+  "package": "dev.violet.sky",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["AttributeProbeMixin"],
+  "injectors": { "defaultRequire": 0 }
+}
